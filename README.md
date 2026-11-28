@@ -46,8 +46,8 @@ it commits.
 - Locale files as one JSON file per language, named by canonical language tag (`en.json`,
   `de.json`, `zh-CN.json`), with `en.json` as the source. Keys may nest. Every leaf value must
   be a non-empty string.
-- LF line endings in checkouts, set with `* text=auto eol=lf` in `.gitattributes`, if anyone
-  runs lexmit on Windows
+- LF line endings for the files lexmit writes, if anyone runs lexmit on Windows. `lexmit init`
+  prints the `.gitattributes` lines when they are missing
 
 ## Install
 
@@ -56,6 +56,36 @@ npm install --save-dev --save-exact @shulha/lexmit
 ```
 
 The command it installs is `lexmit`.
+
+## Set up
+
+Run `lexmit init` in your repository:
+
+```sh
+npx lexmit init --github main
+```
+
+It finds the folder holding `en.json`, checks every locale file and writes `lexmit.config.json`,
+the README markers and, with `--github <branch>`, a GitHub workflow. The workflow runs `lexmit
+verify` on pull requests and the translation status bot on pushes to that branch. If any check
+fails, init writes nothing and lists what to fix. It never installs, stages or commits.
+
+The commit that adds the config becomes the history baseline, and every unmarked translation in
+it counts as Accepted. Stage init's files together with any locale fixes, run
+`lexmit verify --staged`, then commit.
+
+| Option                       | What it does                                                   |
+| ---------------------------- | -------------------------------------------------------------- |
+| `--locale-dir <path>`        | The folder holding `en.json`, when there are several           |
+| `--readme <path>`            | Put the status table in this file instead of `README.md`       |
+| `--no-status-table`          | No status table and no images                                  |
+| `--translation-guide <path>` | Link the status table to this guide                            |
+| `--package-json <path>`      | The `package.json` that pins lexmit, in a monorepo             |
+| `--github <branch>`          | Write `.github/workflows/translations.yml` for this branch     |
+| `--no-prompt`                | Never ask. Required outside a terminal, and fails on ambiguity |
+| `--dry-run`                  | Show what init would write, and write nothing                  |
+
+Running init again only adds what is missing. It never rewrites an existing config.
 
 ## Configure
 
@@ -76,11 +106,14 @@ and uses forward slashes.
 | ------------------ | ---------------------------------------------------------- |
 | `historyBaseline`  | Optional. Full 40-character commit ID to start replay from |
 | `localeDir`        | The folder holding `en.json` and the other languages       |
-| `readme`           | The file that gets the status table                        |
-| `statusAssetDir`   | Where the per-language status images are written           |
+| `readme`           | Optional. The file that gets the status table              |
+| `statusAssetDir`   | Optional. Where the status images are written              |
 | `contributorsFile` | Where translator credits are stored, outside `localeDir`   |
-| `translationGuide` | The guide the status table links translators to            |
+| `translationGuide` | Optional. The guide the status table links translators to  |
 | `maintainers`      | Optional GitHub logins treated like repository admins      |
+
+`readme` and `statusAssetDir` are set together, because the table shows the images. Without them
+there is no status table, and the bot writes only the review markers and translator credits.
 
 History replay starts at a baseline commit, where each valid, unmarked translation counts as
 Accepted. Without `historyBaseline`, lexmit finds the most recent commit on the branch's
@@ -103,22 +136,15 @@ Mark where the status table goes in your README:
 <!-- TRANSLATION_STATUS_END -->
 ```
 
-The table uses three legend images. Copy them once into a `legend` folder inside your
-`statusAssetDir`. Lexmit manages the SVG files directly inside `statusAssetDir` and removes any
-that no longer correspond to a locale.
-
-```sh
-mkdir -p assets/i18n/status/legend
-cp node_modules/@shulha/lexmit/assets/legend/*.svg assets/i18n/status/legend/
-```
-
-For a local `lexmit presentation` run before the bot has generated contributor credits, create
-the configured `contributorsFile` with `{}`.
+The bot writes one status image per language into `statusAssetDir`, plus the three legend images
+in its `legend` folder. Give it a folder of its own: lexmit removes any SVG directly inside it
+that no longer corresponds to a locale. Other files in `legend` are left alone.
 
 ## Commands
 
 | Command                       | What it does                                            |
 | ----------------------------- | ------------------------------------------------------- |
+| `lexmit init`                 | Set up lexmit in a repository                           |
 | `lexmit help`                 | Show the translator workflow                            |
 | `lexmit status`               | Coverage for every language, from the stored markers    |
 | `lexmit check [locale]`       | Validate all locales, or English and the named locale   |
@@ -175,14 +201,18 @@ Both return the tag unchanged when the platform has no name for it.
 
 ## In CI
 
-Use these steps in your CI job. Fetch full history so lexmit can find the baseline and replay
+On GitHub, `lexmit init --github <branch>` writes a workflow that calls the reusable `verify.yml`
+on every pull request. It checks the pull request with the lexmit version pinned in your
+`package.json`, with full history and read-only access.
+
+In other CI, use these steps. Fetch full history so lexmit can find the baseline and replay
 changes from it.
 
 ```yaml
 - uses: actions/checkout@v7
   with:
       fetch-depth: 0
-- uses: actions/setup-node@v4
+- uses: actions/setup-node@v7
   with:
       node-version: 22
 - run: npm ci
@@ -191,7 +221,9 @@ changes from it.
 
 ## The translation status bot
 
-Call the reusable workflow from your repository. The workflow tag selects the workflow itself.
+`lexmit init --github <branch>` sets this up together with the pull request check. To call the
+reusable workflow by hand, add a workflow like the one below. The workflow tag selects the
+workflow itself.
 The workflow installs the exact `@shulha/lexmit` version pinned as `x.y.z` in `dependencies` or
 `devDependencies` in your `package.json`.
 

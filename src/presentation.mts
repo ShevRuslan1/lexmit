@@ -1,11 +1,16 @@
 import { errorMessage, type CliIO } from './io.mts'
 import { mkdirSync, readFileSync, readdirSync, unlinkSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { lexmitConfig } from './config.mts'
+import { dirname, resolve } from 'node:path'
+import {
+    lexmitConfig,
+    PRESENTATION_OFF,
+    presentationLayout,
+    requirePresentationLayout,
+} from './config.mts'
 import { writeSerializedFileAtomically } from './files.mts'
 import { inspectLocales } from './inspection.mts'
 import { buildStatusSummaries } from './summaries.mts'
-import { renderStatusSvg } from './svg.mts'
+import { LEGEND_STATES, renderLegendSvg, renderStatusSvg } from './svg.mts'
 import {
     buildTranslationTable,
     readTranslationContributors,
@@ -21,7 +26,7 @@ type PresentationOptions = {
     layout?: ReadmeLayout
 }
 type Operation =
-    | { type: 'write-readme' | 'delete-asset'; path: string }
+    | { type: 'write-readme' | 'delete-asset' | 'write-legend'; path: string }
     | { type: 'write-asset'; path: string; locale: string }
 
 function readIfExists(path: string) {
@@ -40,7 +45,7 @@ function classify(current: string | null, expected: string): 'missing' | 'stale'
 }
 
 // Direct-child SVG files in the status directory belong to the lifecycle. Nested directories,
-// such as legend/, are outside locale asset discovery.
+// such as legend/, are outside locale asset discovery, so nothing in them is ever deleted.
 function listOwnedSvgFilenames(statusAssetDir: string) {
     let entries
     try {
@@ -60,11 +65,12 @@ function comparePaths(a: string, b: string) {
 
 /** Builds a read-only presentation plan from one shared summary snapshot. */
 export function buildI18nPresentationPlan({
+    // Listed first so the path defaults below come from the same layout.
+    layout = requirePresentationLayout(),
     i18nDir = lexmitConfig().i18nDir,
-    readmePath = resolve(lexmitConfig().root, lexmitConfig().readme),
-    statusAssetDir = resolve(lexmitConfig().root, lexmitConfig().statusAssetDir),
+    readmePath = resolve(lexmitConfig().root, layout.readme),
+    statusAssetDir = resolve(lexmitConfig().root, layout.statusAssetDir),
     contributorsPath,
-    layout = lexmitConfig(),
 }: PresentationOptions = {}) {
     const inspection = inspectLocales(i18nDir)
     const summaries = buildStatusSummaries(inspection)
@@ -103,6 +109,14 @@ export function buildI18nPresentationPlan({
         }
     })
 
+    // Only the three swatches are written. Anything else a project keeps in legend/ is left alone.
+    const legend = LEGEND_STATES.map((state) => {
+        const path = resolve(statusAssetDir, 'legend', `${state}.svg`)
+        const expected = renderLegendSvg(state)
+        const current = readIfExists(path)
+        return { path, state, expected, current, status: classify(current, expected) }
+    })
+
     const obsolete = listOwnedSvgFilenames(statusAssetDir)
         .filter((filename) => !expectedFilenames.has(filename))
         .map((filename) => ({ path: resolve(statusAssetDir, filename), filename }))
@@ -119,6 +133,9 @@ export function buildI18nPresentationPlan({
                 path: asset.path,
                 locale: asset.locale,
             })),
+        ...legend
+            .filter((swatch) => swatch.status !== 'unchanged')
+            .map((swatch) => ({ type: 'write-legend' as const, path: swatch.path })),
         ...obsolete.map((item) => ({ type: 'delete-asset' as const, path: item.path })),
     ].sort((a, b) => comparePaths(a.path, b.path))
 
@@ -126,6 +143,7 @@ export function buildI18nPresentationPlan({
         summaries,
         readme,
         assets,
+        legend,
         statusAssetDir,
         obsolete,
         operations,
@@ -147,6 +165,14 @@ export function applyI18nPresentationPlan(plan: ReturnType<typeof buildI18nPrese
             }
             continue
         }
+        if (operation.type === 'write-legend') {
+            const swatch = plan.legend.find((item) => item.path === operation.path)!
+            mkdirSync(dirname(swatch.path), { recursive: true })
+            if (writeSerializedFileAtomically(swatch.path, swatch.expected)) {
+                written.push(operation.path)
+            }
+            continue
+        }
         if (operation.type === 'write-asset') {
             const asset = plan.assets.find((item) => item.path === operation.path)!
             if (writeSerializedFileAtomically(asset.path, asset.expected)) {
@@ -163,6 +189,9 @@ export function applyI18nPresentationPlan(plan: ReturnType<typeof buildI18nPrese
 function describeDrift(plan: ReturnType<typeof buildI18nPresentationPlan>, operation: Operation) {
     if (operation.type === 'write-readme') return 'stale'
     if (operation.type === 'delete-asset') return 'obsolete'
+    if (operation.type === 'write-legend') {
+        return plan.legend.find((swatch) => swatch.path === operation.path)?.status ?? 'stale'
+    }
     return plan.assets.find((asset) => asset.path === operation.path)?.status ?? 'stale'
 }
 
@@ -172,7 +201,7 @@ export function runI18nPresentationLifecycle(
         stdout = process.stdout,
         stderr = process.stderr,
         ...options
-    }: CliIO & PresentationOptions = {}
+    }: CliIO & PresentationOptions & { config?: Parameters<typeof presentationLayout>[0] } = {}
 ) {
     const mode = args.length === 1 ? args[0] : undefined
     if (mode !== '--check' && mode !== '--write') {
@@ -182,7 +211,15 @@ export function runI18nPresentationLifecycle(
 
     let plan
     try {
-        plan = buildI18nPresentationPlan(options)
+        // The bot runs this on every project, so a config without a table is a no-op, not a
+        // failure. The layout is resolved once, so the check and the plan never disagree.
+        const { config, ...planOptions } = options
+        const layout = planOptions.layout ?? presentationLayout(config ?? lexmitConfig())
+        if (!layout) {
+            stdout.write(`${PRESENTATION_OFF}\n`)
+            return 0
+        }
+        plan = buildI18nPresentationPlan({ ...planOptions, layout })
     } catch (error) {
         stderr.write(`lexmit presentation: planning failed: ${errorMessage(error)}\n`)
         return 1

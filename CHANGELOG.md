@@ -5,6 +5,27 @@ GitHub Release notes, so entries are written for someone upgrading.
 
 ## Unreleased
 
+### Breaking
+
+- The package no longer ships the legend images, because the bot now writes them.
+- The bot now replaces custom legend images with its own.
+
+### Added
+
+- Added lexmit init to set up a repository.
+- Added a reusable workflow that verifies pull requests.
+
+### Changed
+
+- readme and statusAssetDir are now optional, so the status table can be turned off.
+- translationGuide is now optional.
+
+### Fixed
+
+- Fixed history reading JSON files in folders below localeDir.
+- Fixed presentation commands failing before the bot wrote translator credits.
+- Fixed the bot failing when the folder for contributorsFile did not exist.
+
 ## 0.2.0
 
 ### Breaking
