@@ -55,7 +55,8 @@ it commits.
 npm install --save-dev --save-exact @shulha/lexmit
 ```
 
-The command it installs is `lexmit`.
+The command it installs is `lexmit`. Run it with `npx lexmit`, or as `lexmit` inside package.json
+scripts.
 
 ## Set up
 
