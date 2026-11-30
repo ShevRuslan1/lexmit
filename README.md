@@ -223,36 +223,10 @@ changes from it.
 
 ## The translation status bot
 
-`lexmit init --github <branch>` sets this up together with the pull request check. To call the
-reusable workflow by hand, add a workflow like the one below. The workflow tag selects the
-workflow itself.
-The workflow installs the exact `@shulha/lexmit` version pinned as `x.y.z` in `dependencies` or
-`devDependencies` in your `package.json`.
+`lexmit init --github <branch>` sets this up together with the pull request check, calling the
+reusable workflow at the tag of your lexmit version. The workflow installs the exact
+`@shulha/lexmit` version pinned in `dependencies` or `devDependencies` in your `package.json`.
 
-When upgrading the reusable workflow from `v0.1.0` to `v0.2.0`, remove its `lexmit-version` input
-and pin `@shulha/lexmit` in `package.json`.
-
-```yaml
-name: Translation status
-
-on:
-    push:
-        branches: [main]
-        paths: ['locales/*.json', 'lexmit.config.json']
-    schedule:
-        - cron: '17 4 * * 1'
-    workflow_dispatch:
-
-jobs:
-    status:
-        uses: ShulhaOleh/lexmit/.github/workflows/translation-status.yml@v0.2.0
-        permissions:
-            contents: write
-```
-
-If the `package.json` that pins lexmit is not at the repository root, pass its path as
-`package-json`. For a branch other than `main`, update the push trigger and pass the branch
-name as `branch`. The example's push paths assume `localeDir` is `locales`.
 If your branch rules stop the workflow token from pushing, you can pass a write-enabled deploy
 key as the `push-key` secret if your branch rules allow that key to push.
 
