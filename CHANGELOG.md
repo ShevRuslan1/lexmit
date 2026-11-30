@@ -5,6 +5,8 @@ GitHub Release notes, so entries are written for someone upgrading.
 
 ## Unreleased
 
+## 0.3.0
+
 ### Breaking
 
 - The package no longer ships the legend images, because the bot now writes them.
