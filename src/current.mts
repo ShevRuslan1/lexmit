@@ -7,7 +7,7 @@ import {
     type TargetValue,
 } from './runtime.mts'
 import { inspectUnicode, type UnicodeFinding } from './diagnostics.mts'
-import type { LocaleBundle } from './files.mts'
+import { setOwn, type LocaleBundle } from './files.mts'
 import type { Inspection } from './inspection.mts'
 import { errorMessage } from './io.mts'
 
@@ -27,6 +27,7 @@ export type LocaleIssue = IssueContext &
               localeValue?: unknown
           }
         | { type: 'unknown-key'; key: string; localeValue: string }
+        | { type: 'duplicate-key' | 'key-collision'; key: string; detail: string }
         | { type: 'stale-scaffold'; key: string; sourceValue: string; localeValue: string }
         | {
               type: 'placeholder' | 'pending-placeholder'
@@ -325,12 +326,12 @@ export function buildOrderedLocale(
     for (const [key, value] of Object.entries(source)) {
         const path = prefix ? `${prefix}.${key}` : key
         if (typeof value === 'string') {
-            if (Object.hasOwn(translated, path)) locale[key] = translated[path]!
+            if (Object.hasOwn(translated, path)) setOwn(locale, key, translated[path]!)
             continue
         }
 
         const child = buildOrderedLocale(value, translated, path)
-        if (Object.keys(child).length > 0) locale[key] = child
+        if (Object.keys(child).length > 0) setOwn<string | LocaleBundle>(locale, key, child)
     }
     return locale
 }

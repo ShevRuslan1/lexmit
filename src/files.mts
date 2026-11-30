@@ -1,10 +1,26 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import { basename, dirname, resolve } from 'node:path'
+import { basename, dirname, relative, resolve } from 'node:path'
 
 export type LocaleBundle = { [key: string]: string | LocaleBundle }
 
+// Assigning JSON key '__proto__' on a plain object calls its inherited setter. It ignores strings
+// and sets the prototype to an object or null. It adds no own property for JSON.stringify to write.
+export function setOwn<T>(target: Record<string, T>, key: string, value: T) {
+    Object.defineProperty(target, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
+}
+
 const DEFAULT_INDENT = '    '
+
+// Output paths are relative to cwd and use forward slashes on every platform, as Git does.
+export function displayPath(path: string) {
+    return relative(process.cwd(), path).replaceAll('\\', '/')
+}
 
 export function serializeLocale(locale: LocaleBundle, indent = DEFAULT_INDENT): string {
     return `${JSON.stringify(locale, null, indent)}\n`
