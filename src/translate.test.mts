@@ -109,6 +109,21 @@ test('placeholder contracts retain duplicate names', () => {
     assert.deepEqual(placeholderContract('{name} / {count} / {name}'), ['count', 'name', 'name'])
 })
 
+test('placeholders must keep the braces English uses', () => {
+    const source = parseSourceValue('Matches {{version}}.')
+    for (const draft of ['Passt {version}.', '? Passt {{version}.']) {
+        assert.equal(resolveTargetValue(source, parseTargetValue(draft)), 'Matches {{version}}.')
+    }
+    const exact = parseTargetValue('Passt {{version}}.')
+    assert.equal(resolveTargetValue(source, exact), 'Passt {{version}}.')
+    withLocales({ 'en.json': { k: 'Hi {x} {y}' }, 'de.json': { k: 'Hallo {x}' } }, (directory) => {
+        assert.match(
+            inspectLocales(directory).errors.join('\n'),
+            /has missing interpolation vars \[\{y\}\] and unexpected interpolation vars \[\]/u
+        )
+    })
+})
+
 function withLocales(files: Record<string, unknown>, callback: (directory: string) => void) {
     const directory = mkdtempSync(join(tmpdir(), 'lexmit-i18n-'))
     try {
@@ -445,7 +460,7 @@ test('inspectLocales rejects invalid values, unknown keys, and changed placehold
             assert.match(errors, /key 'common\.invalid' must be a string or object/)
             assert.match(
                 errors,
-                /key 'common\.by' has interpolation vars \[user\], expected \[name\]/
+                /key 'common\.by' has missing interpolation vars \[\{name\}\] and unexpected interpolation vars \[\{user\}\]/
             )
             assert.doesNotMatch(errors, /translate.*together/i)
         }

@@ -1,4 +1,5 @@
 import { errorMessage, withPrompt, type Ask, type CliIO, type CliOutput } from './io.mts'
+import type { LocaleIssue } from './current.mts'
 import type { LocaleBundle } from './files.mts'
 import type { HistoryAnalysis, HistoryOptions } from './history.mts'
 import type { HistorySnapshot } from './history-events.mts'
@@ -9,12 +10,11 @@ import { resolve } from 'node:path'
 import { lexmitConfig } from './config.mts'
 import {
     formatTargetValue,
-    placeholderContract,
-    placeholderDifferences,
+    placeholderTokenDifferences,
     PENDING_PREFIX,
     TARGET_VALUE_KIND,
 } from './runtime.mts'
-import { draftProblems, type DraftProblem } from './translation-work.mts'
+import { draftProblems, placeholderNames, type DraftProblem } from './translation-work.mts'
 import { displayPath, setOwn, writeLocaleAtomically } from './files.mts'
 import { createSemanticStyles, detectCliCapabilities, renderPlaceholderText } from './terminal.mts'
 import { isMechanicalSyncDebt } from './current.mts'
@@ -61,11 +61,13 @@ export const REVIEW_ACTION = Object.freeze({
 
 export class I18nReviewValidationError extends Error {
     errors: string[]
+    issues: LocaleIssue[] | undefined
 
-    constructor(errors: string[]) {
+    constructor(errors: string[], issues?: LocaleIssue[]) {
         super(['validation failed:', ...errors.map((error) => `  ${error}`)].join('\n'))
         this.name = 'I18nReviewValidationError'
         this.errors = errors
+        this.issues = issues
     }
 }
 
@@ -76,18 +78,12 @@ function formatSourceText(value: string, styles: ReturnType<typeof createSemanti
         .join('\n')
 }
 
-function formatPlaceholderNames(names: string[]) {
-    return names.map((name) => `{${name}}`).join(', ')
-}
-
 function placeholderStatus(sourceText: string, targetText: string) {
-    const differences = placeholderDifferences(
-        placeholderContract(sourceText),
-        placeholderContract(targetText)
-    )
+    const { missing, unexpected } = placeholderTokenDifferences(sourceText, targetText)
     return {
-        ...differences,
-        compatible: differences.missing.length === 0 && differences.unexpected.length === 0,
+        missing: placeholderNames(missing),
+        unexpected: placeholderNames(unexpected),
+        compatible: missing.length === 0 && unexpected.length === 0,
     }
 }
 
@@ -194,9 +190,9 @@ function formatReviewProblem(problem: ReviewProblem) {
         case 'reserved-prefix':
             return 'An edited target must not begin with the reserved "! " or "? " prefix.'
         case 'missing-placeholder':
-            return `Missing placeholder: ${formatPlaceholderNames(problem.names)}`
+            return `Missing placeholder: ${problem.tokens.join(', ')}`
         case 'unexpected-placeholder':
-            return `Unexpected placeholder: ${formatPlaceholderNames(problem.names)}`
+            return `Unexpected placeholder: ${problem.tokens.join(', ')}`
         case 'unsafe-unicode': {
             const { finding } = problem
             return `Unsafe Unicode: ${finding.codePoint ?? finding.description}${finding.name ? ` (${finding.name})` : ''}`
@@ -265,10 +261,14 @@ function blockingReviewIssues(
         ) {
             continue
         }
-        const key = issue.key ? ` key '${issue.key}'` : ''
-        problems.push(issue.message ?? `'${locale.id}'${key}: ${issue.detail ?? issue.type}`)
+        problems.push(issueLine(locale.id, issue))
     }
     return problems
+}
+
+function issueLine(localeId: string, issue: LocaleIssue) {
+    const key = issue.key ? ` key '${issue.key}'` : ''
+    return issue.message ?? `'${localeId}'${key}: ${issue.detail ?? issue.type}`
 }
 
 function targetLocale(inspection: Inspection, localeId: string) {
@@ -350,6 +350,12 @@ export function prepareI18nReview(
     }
 
     const locale = targetLocale(inspection, options.localeId)
+    // Report the same locale-invalid issues as translate for symlinks, read errors, and bad JSON
+    // (including duplicate keys). Replay can fail first with a less precise error.
+    if (locale.bundle === undefined) {
+        const lines = locale.issues.map((issue) => issueLine(locale.id, issue))
+        throw new I18nReviewValidationError(lines, locale.issues)
+    }
 
     const committedHistory = analyzeCommittedHistory({
         cwd,
