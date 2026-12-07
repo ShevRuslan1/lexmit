@@ -5,6 +5,8 @@ GitHub Release notes, so entries are written for someone upgrading.
 
 ## Unreleased
 
+## 0.4.0
+
 ### Added
 
 - Added an optional locale argument to limit lexmit sync to one language.
