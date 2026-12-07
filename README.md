@@ -147,6 +147,7 @@ that no longer corresponds to a locale. Other files in `legend` are left alone.
 | ----------------------------- | ------------------------------------------------------- |
 | `lexmit init`                 | Set up lexmit in a repository                           |
 | `lexmit help`                 | Show the translator workflow                            |
+| `lexmit --version`            | Print the installed lexmit version                      |
 | `lexmit status`               | Coverage for every language, from the stored markers    |
 | `lexmit check [locale]`       | Validate all locales, or English and the named locale   |
 | `lexmit missing <locale>`     | List missing keys with their English text               |
@@ -234,6 +235,9 @@ key as the `push-key` secret if your branch rules allow that key to push.
 
 [docs/ownership.md](docs/ownership.md) explains who may change what, which check answers which
 question, and why acceptance has to be recorded in Git.
+
+[docs/serve.md](docs/serve.md) describes `lexmit serve --stdio` for apps, including its requests,
+methods, results, error codes, and snapshot rules.
 
 ## Changes
 

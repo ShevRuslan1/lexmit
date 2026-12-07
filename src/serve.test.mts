@@ -197,6 +197,33 @@ test('bad requests get errors and the server keeps going', async () => {
     })
 })
 
+test('info gives the version and every method, with no project around it', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'lexmit-serve-info-'))
+    try {
+        const server = startServer(cwd)
+        assert.deepEqual((await server.send('info')).result, {
+            version: VERSION,
+            methods: [
+                'info',
+                'translate.list',
+                'translate.validate',
+                'translate.save',
+                'review.list',
+                'review.validate',
+                'review.save',
+                'accepted.list',
+                'accepted.validate',
+                'accepted.save',
+            ],
+        })
+        await server.close()
+    } finally {
+        for (const child of children) child.kill()
+        children.clear()
+        rmSync(cwd, { recursive: true, force: true })
+    }
+})
+
 test('translate returns placeholder problems as data and saves a pair only with both forms', async () => {
     const en = { title: 'Mods for {game}', count: '{count} mods', countSingle: 'One mod' }
     await withRepo(en, {}, async (cwd) => {
@@ -272,6 +299,34 @@ test('translate returns placeholder problems as data and saves a pair only with 
             [['title']]
         )
         await server.close()
+    })
+})
+
+test('translate lists and saves past scaffolds left over from an English change', async () => {
+    const en = { first: 'First', second: 'Second', gone: 'Gone' }
+    const de = { first: '! First', second: '! Second', gone: '! Gone' }
+    await withRepo(en, de, async (cwd) => {
+        writeLocale(cwd, 'en', { first: 'New first', second: 'Second' })
+        commit(cwd, 'english')
+        const server = startServer(cwd)
+        const listed = (await server.send('translate.list', { locale: 'de' })).result
+        assert.deepEqual(
+            listed.entries.map((entry: { source: object }) => entry.source),
+            [{ first: 'New first' }, { second: 'Second' }]
+        )
+
+        const saved = await server.send('translate.save', {
+            locale: 'de',
+            snapshot: listed.snapshot,
+            drafts: [{ key: 'second', text: 'Zweite' }],
+        })
+        assert.equal(saved.result.kind, 'saved')
+        assert.deepEqual(JSON.parse(readLocale(cwd, 'de')), { first: '! First', second: 'Zweite' })
+        await server.close()
+
+        commit(cwd, 'translate')
+        const verify = spawnSync(process.execPath, [CLI, 'verify'], { cwd, encoding: 'utf8' })
+        assert.equal(verify.status, 0, verify.stderr)
     })
 })
 
@@ -383,6 +438,41 @@ test('accepted translations can be edited, and the edit stays accepted once comm
             await server.close()
         }
     )
+})
+
+test('review and accepted entries name the singular and plural pairs of their key', async () => {
+    const en = { a: '{count} mods', aSingle: 'One mod', aSingleSingle: 'Just one', z: 'Zed' }
+    const de = { a: '{count} Mods', aSingle: 'Ein Mod', aSingleSingle: 'Nur einer', z: 'Zett' }
+    await withRepo(en, de, async (cwd) => {
+        writeLocale(cwd, 'en', { ...en, a: '{count} mod packs' })
+        commit(cwd, 'change English')
+        const server = startServer(cwd)
+        const outer = { single: 'aSingle', plural: 'a' }
+        const inner = { single: 'aSingleSingle', plural: 'aSingle' }
+
+        const review = (await server.send('review.list', { locale: 'de' })).result
+        assert.deepEqual(
+            review.entries.map((entry: { key: string; pairs?: object }) => [
+                entry.key,
+                entry.pairs,
+            ]),
+            [['a', [outer]]]
+        )
+        const accepted = (await server.send('accepted.list', { locale: 'de' })).result
+        assert.deepEqual(
+            accepted.entries.map((entry: { key: string; pairs?: object }) => [
+                entry.key,
+                entry.pairs,
+            ]),
+            [
+                ['aSingle', [outer, inner]],
+                ['aSingleSingle', [inner]],
+                ['z', undefined],
+            ]
+        )
+        assert.equal('pairs' in accepted.entries[2], false)
+        await server.close()
+    })
 })
 
 test('an accepted edit that would return the key to Review is refused', async () => {
@@ -586,7 +676,10 @@ test(
                 const server = startServer(cwd, [binary])
                 const listed = await server.send('translate.list', { locale: 'de' })
                 assert.equal(listed.result.entries.length, 1)
+                assert.equal((await server.send('info')).result.version, VERSION)
                 await server.close()
+                const version = execFileSync(binary, ['--version'], { cwd, encoding: 'utf8' })
+                assert.equal(version, `${VERSION}\n`)
                 const status = execFileSync(binary, ['status'], { cwd, encoding: 'utf8' })
                 assert.match(status, /Deutsch \(de\)/u)
                 const check = spawnSync(binary, ['check'], { cwd, encoding: 'utf8' })

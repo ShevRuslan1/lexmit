@@ -583,6 +583,7 @@ function usageText() {
         '',
         'Inspect',
         '  lexmit help                 Show this workflow guide',
+        '  lexmit --version            Print the installed lexmit version',
         '  lexmit status               Show stored marker coverage for all languages',
         '  lexmit check [locale]       Validate the source or one locale',
         '  lexmit missing <locale>     List missing keys with English source text',
@@ -776,7 +777,7 @@ export function runCheckI18n(
         }
         try {
             const locale = translationLocale(inspection, args[1]!)
-            if (locale.issues.length > 0) {
+            if (locale.issues.some((issue) => !isMechanicalSyncDebt(locale, issue))) {
                 stderr.write(`${formatLocaleReport(inspection, locale.id)}\n`)
                 return 1
             }
@@ -832,6 +833,8 @@ type TranslationPreflight =
 // A target that fails to parse shows every key as missing, so a save after it would overwrite
 // the file. lexmit translate refuses a locale with structural issues before asking anything,
 // and so does every other caller of this function.
+// Scaffolds that lexmit sync would refresh or remove hold no translation, so preflight lets
+// them through.
 export function translationPreflight(
     localeId: string,
     i18nDir: string,
@@ -869,7 +872,7 @@ export function translationPreflight(
     }
 
     const locale = translationLocale(inspection, localeId)
-    if (locale.issues.length > 0) {
+    if (locale.issues.some((issue) => !isMechanicalSyncDebt(locale, issue))) {
         const message = formatLocaleReport(inspection, locale.id, includeNext)
         return { ok: false, code: 'locale-invalid', message, exitCode: 1, issues: locale.issues }
     }
