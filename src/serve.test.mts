@@ -208,6 +208,7 @@ test('translate returns placeholder problems as data and saves a pair only with 
             positions: { countSingle: 3, count: 2 },
             source: { countSingle: 'One mod', count: '{count} mods' },
             placeholders: { countSingle: [], count: ['count'] },
+            placeholderTokens: { countSingle: [], count: ['{count}'] },
         })
 
         const invalid = await server.send('translate.validate', {
@@ -270,6 +271,153 @@ test('translate returns placeholder problems as data and saves a pair only with 
             after.entries.map((entry: { keys: string[] }) => entry.keys),
             [['title']]
         )
+        await server.close()
+    })
+})
+
+test('lists give placeholder tokens with the braces English uses', async () => {
+    await withRepo(
+        { a: 'Version {{version}} by {name}', b: 'Hi {x}' },
+        { b: 'Hallo {x}' },
+        async (cwd) => {
+            const server = startServer(cwd)
+            const missing = (await server.send('translate.list', { locale: 'de' })).result
+            assert.deepEqual(missing.entries[0].placeholders, { a: ['name', 'version'] })
+            assert.deepEqual(missing.entries[0].placeholderTokens, {
+                a: ['{name}', '{{version}}'],
+            })
+
+            writeLocale(cwd, 'en', { a: 'Version {{version}} by {name}', b: 'Hi {{x}}' })
+            commit(cwd, 'change braces')
+            const review = (await server.send('review.list', { locale: 'de' })).result
+            assert.equal(review.entries[0].key, 'b')
+            assert.deepEqual(review.entries[0].placeholderTokens, ['{{x}}'])
+            assert.deepEqual(review.entries[0].placeholders, {
+                missing: ['x'],
+                unexpected: ['x'],
+                missingTokens: ['{{x}}'],
+                unexpectedTokens: ['{x}'],
+                compatible: false,
+            })
+            assert.deepEqual(review.entries[0].keep, {
+                available: false,
+                reason: 'placeholder-mismatch',
+            })
+            await server.close()
+        }
+    )
+})
+
+test('accepted translations can be edited, and the edit stays accepted once committed', async () => {
+    await withRepo(
+        { a: 'Hello', b: 'Bye {name}' },
+        { a: 'Hallo', b: 'Tschüss {name}' },
+        async (cwd) => {
+            const server = startServer(cwd)
+            const listed = (await server.send('accepted.list', { locale: 'de' })).result
+            assert.deepEqual(listed.entries[1], {
+                key: 'b',
+                position: 2,
+                source: 'Bye {name}',
+                target: 'Tschüss {name}',
+                placeholderTokens: ['{name}'],
+                unicode: [],
+            })
+
+            const validate = async (key: string, text: string) =>
+                (await server.send('accepted.validate', { locale: 'de', key, text })).result
+            assert.deepEqual(await validate('a', 'Hallo'), { kind: 'skip' })
+            assert.deepEqual(await validate('a', '  '), { kind: 'skip' })
+            assert.deepEqual(await validate('a', 'Servus'), { kind: 'write' })
+            assert.deepEqual((await validate('a', '? Servus')).problems, [
+                { code: 'reserved-prefix' },
+            ])
+            assert.deepEqual((await validate('b', 'Tschüss {{name}}')).problems, [
+                { code: 'missing-placeholder', names: ['name'], tokens: ['{name}'] },
+                { code: 'unexpected-placeholder', names: ['name'], tokens: ['{{name}}'] },
+            ])
+
+            const saved = await server.send('accepted.save', {
+                locale: 'de',
+                snapshot: listed.snapshot,
+                key: 'a',
+                text: 'Servus',
+            })
+            assert.deepEqual(saved.result.kind, 'saved')
+            assert.deepEqual(JSON.parse(readLocale(cwd, 'de')), {
+                a: 'Servus',
+                b: 'Tschüss {name}',
+            })
+            const stale = await server.send('accepted.save', {
+                locale: 'de',
+                snapshot: listed.snapshot,
+                key: 'b',
+                text: 'Ciao {name}',
+            })
+            assert.equal(stale.error.code, 'snapshot-stale')
+
+            commit(cwd, 'edit accepted')
+            const check = spawnSync(process.execPath, [CLI, 'check', 'de'], {
+                cwd,
+                encoding: 'utf8',
+            })
+            assert.equal(check.status, 0, check.stderr)
+            assert.match(check.stdout, /2 accepted, 0 review/u)
+            const verify = spawnSync(process.execPath, [CLI, 'verify'], { cwd, encoding: 'utf8' })
+            assert.equal(verify.status, 0, verify.stderr)
+
+            writeLocale(cwd, 'en', { a: 'Hello there', b: 'Bye {name}' })
+            commit(cwd, 'change English')
+            const after = (await server.send('accepted.list', { locale: 'de' })).result
+            assert.deepEqual(
+                after.entries.map((entry: { key: string }) => entry.key),
+                ['b']
+            )
+            const moved = await server.send('accepted.save', {
+                locale: 'de',
+                snapshot: after.snapshot,
+                key: 'a',
+                text: 'Hallo da',
+            })
+            assert.equal(moved.error.code, 'entry-not-found')
+            await server.close()
+        }
+    )
+})
+
+test('an accepted edit that would return the key to Review is refused', async () => {
+    await withRepo({ a: 'Hello' }, { a: 'Hallo' }, async (cwd) => {
+        writeLocale(cwd, 'en', { a: 'Hello again' })
+        commit(cwd, 'change English')
+        const server = startServer(cwd)
+        const review = (await server.send('review.list', { locale: 'de' })).result
+        const edited = await server.send('review.save', {
+            locale: 'de',
+            snapshot: review.snapshot,
+            key: 'a',
+            action: 'edit',
+            text: 'Servus',
+        })
+        assert.equal(edited.result.kind, 'saved')
+        const listed = (await server.send('accepted.list', { locale: 'de' })).result
+        assert.deepEqual(
+            listed.entries.map((entry: { key: string }) => entry.key),
+            ['a']
+        )
+        const back = await server.send('accepted.save', {
+            locale: 'de',
+            snapshot: listed.snapshot,
+            key: 'a',
+            text: 'Hallo',
+        })
+        assert.deepEqual(back.result.problems, [{ code: 'review-required' }])
+        assert.deepEqual(JSON.parse(readLocale(cwd, 'de')), { a: 'Servus' })
+        const fixed = await server.send('accepted.validate', {
+            locale: 'de',
+            key: 'a',
+            text: 'Servus!',
+        })
+        assert.deepEqual(fixed.result, { kind: 'write' })
         await server.close()
     })
 })
@@ -424,9 +572,17 @@ test(
         await withRepo({ title: 'Mods' }, {}, async (cwd) => {
             const binary = join(mkdtempSync(join(tmpdir(), 'lexmit-binary-')), 'lexmit')
             try {
-                execFileSync('bun', ['build', '--compile', CLI, '--outfile', binary], {
+                const flags = ['--no-compile-autoload-dotenv', '--no-compile-autoload-bunfig']
+                execFileSync('bun', ['build', '--compile', ...flags, CLI, '--outfile', binary], {
                     stdio: 'pipe',
                 })
+                // Without these flags, Bun 1.4.5 runs the repository's bunfig.toml preload
+                // in the sidecar. The preload leaves a file so the test can detect it.
+                writeFileSync(join(cwd, 'bunfig.toml'), 'preload = ["./preload.ts"]\n')
+                writeFileSync(
+                    join(cwd, 'preload.ts'),
+                    'require("node:fs").writeFileSync("preloaded", "")\n'
+                )
                 const server = startServer(cwd, [binary])
                 const listed = await server.send('translate.list', { locale: 'de' })
                 assert.equal(listed.result.entries.length, 1)
@@ -445,6 +601,7 @@ test(
                     .split('\n')
                     .find((line) => line.startsWith('lexmit '))
                 assert.equal(versionLine?.split(/\s+/u)[1], VERSION)
+                assert.equal(readdirSync(cwd).includes('preloaded'), false)
             } finally {
                 rmSync(join(binary, '..'), { recursive: true, force: true })
             }
