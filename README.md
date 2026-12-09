@@ -148,7 +148,7 @@ that no longer corresponds to a locale. Other files in `legend` are left alone.
 | `lexmit init`                 | Set up lexmit in a repository                           |
 | `lexmit help`                 | Show the translator workflow                            |
 | `lexmit --version`            | Print the installed lexmit version                      |
-| `lexmit status`               | Coverage for every language, from the stored markers    |
+| `lexmit status [--json]`      | Coverage for every language, from the stored markers    |
 | `lexmit check [locale]`       | Validate all locales, or English and the named locale   |
 | `lexmit missing <locale>`     | List missing keys with their English text               |
 | `lexmit create <locale>`      | Start a new language filled with marked English         |
@@ -176,6 +176,23 @@ COLUMNS=120 lexmit status
 
 `NO_COLOR`, `NODE_DISABLE_COLORS` (unless `0`), `CI` (unless empty or `0`) and `TERM=dumb`
 each switch to plain output, even in a terminal.
+
+For scripts and integrations, use `lexmit status --json`:
+
+```sh
+lexmit status --json > translation-status.json
+```
+
+The command writes one JSON object to stdout, without terminal colors or a separate baseline line.
+It includes `state` (`stored-markers`), `baseline` (a full commit and origin, or an error if the
+baseline cannot be resolved), `source` (the English locale ID), `total` (English key count) and
+`locales` (target locale summaries in locale-ID order). Each target summary contains `locale`,
+`accepted`, `review`, `missing`, `reviewUsingEnglishFallback`, `coverage` and `acceptedCoverage`.
+The last two values are numeric percentages rounded to one decimal place. Coverage counts both
+accepted and review entries, even when a review entry falls back to English. Accepted coverage
+counts only unmarked translations. Like plain `status`, this reports stored markers, not effective
+state reconstructed from Git history. Invalid locale data produces no JSON, a diagnostic on
+stderr and a nonzero exit code. A missing baseline does not prevent coverage reporting.
 
 ## In your app
 
