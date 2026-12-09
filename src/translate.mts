@@ -1,7 +1,7 @@
 import { errorMessage, withPrompt, type Ask, type CliIO, type CliOutput } from './io.mts'
 import type { LocaleIssue, LocaleInspection } from './current.mts'
 import type { Inspection } from './inspection.mts'
-import type { HistoryOptions, HistorySummary, ResolvedBaseline } from './history.mts'
+import type { BaselineReport, HistoryOptions, HistorySummary } from './history.mts'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { parseTargetValue, TARGET_VALUE_KIND, UNTRANSLATED_PREFIX } from './runtime.mts'
@@ -167,8 +167,6 @@ function translationLocale(inspection: Inspection, localeId: string) {
     return locale
 }
 
-type StatusBaseline = ResolvedBaseline | { error: string } | null
-
 function isStatusCommand(args: string[]) {
     return (
         args[0] === '--status' && (args.length === 1 || (args.length === 2 && args[1] === '--json'))
@@ -182,8 +180,12 @@ export function runI18nStatus({
     env = process.env,
     baselineLine,
     json = false,
-    baseline = null,
-}: CliOptions & { baselineLine?: string; json?: boolean; baseline?: StatusBaseline } = {}) {
+    statusBaseline = null,
+}: CliOptions & {
+    baselineLine?: string
+    json?: boolean
+    statusBaseline?: BaselineReport | null
+} = {}) {
     let inspection
     try {
         inspection = inspectLocales(i18nDir)
@@ -191,7 +193,7 @@ export function runI18nStatus({
         if (json) {
             const report = {
                 state: 'stored-markers',
-                baseline,
+                baseline: statusBaseline,
                 source: summaries.source.locale,
                 total: summaries.source.total,
                 locales: summaries.targets.map((summary) => {
@@ -1124,16 +1126,11 @@ export async function runI18nCli(args: string[], options: CliOptions = {}) {
     // Status reads only the stored markers, but it names the baseline the history commands
     // start from. A locale folder given without its config is reported as plain files.
     if (isStatusCommand(args) && options.i18nDir === undefined) {
-        const { describeHistoryBaseline, resolveHistoryBaseline } = await import('./history.mts')
+        const { describeHistoryBaseline, reportHistoryBaseline } = await import('./history.mts')
         const { root, i18nDir } = lexmitConfig()
         if (args[1] === '--json') {
-            let baseline: StatusBaseline
-            try {
-                baseline = resolveHistoryBaseline({ cwd: root })
-            } catch (error) {
-                baseline = { error: errorMessage(error).split('\n')[0]! }
-            }
-            return runI18nStatus({ ...options, i18nDir, json: true, baseline })
+            const statusBaseline = reportHistoryBaseline({ cwd: root })
+            return runI18nStatus({ ...options, i18nDir, json: true, statusBaseline })
         }
         return runI18nStatus({
             ...options,
