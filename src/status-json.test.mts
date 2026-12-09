@@ -14,18 +14,19 @@ function output() {
     return { stream, value: () => value }
 }
 
-function withLocales(files: Record<string, unknown>, run: (directory: string) => Promise<void>) {
+async function withLocales(
+    files: Record<string, unknown>,
+    run: (directory: string) => Promise<void>
+) {
     const directory = mkdtempSync(join(tmpdir(), 'lexmit-status-json-'))
-    return (async () => {
-        try {
-            for (const [name, value] of Object.entries(files)) {
-                writeFileSync(join(directory, name), JSON.stringify(value))
-            }
-            await run(directory)
-        } finally {
-            rmSync(directory, { recursive: true, force: true })
+    try {
+        for (const [name, value] of Object.entries(files)) {
+            writeFileSync(join(directory, name), JSON.stringify(value))
         }
-    })()
+        await run(directory)
+    } finally {
+        rmSync(directory, { recursive: true, force: true })
+    }
 }
 
 test('JSON status reports stored marker counts, numeric coverage and review fallback', async () => {
