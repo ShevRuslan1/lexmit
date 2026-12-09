@@ -15,7 +15,7 @@ import {
     type TranslationUnit,
 } from './translation-work.mts'
 import { displayPath, writeLocaleAtomically } from './files.mts'
-import { buildStatusSummaries, deriveTargetStatus } from './summaries.mts'
+import { buildStatusSummaries, deriveTargetStatus, presentationPercentage } from './summaries.mts'
 import {
     createSemanticStyles,
     detectCliCapabilities,
@@ -204,10 +204,8 @@ export function runI18nStatus({
                         review: status.pending,
                         missing: status.missing,
                         reviewUsingEnglishFallback: status.usesEnglishFallback,
-                        coverage: Number.parseFloat(status.translatedPercentage),
-                        acceptedCoverage: Number.parseFloat(
-                            formatPercentage(status.accepted, status.total)
-                        ),
+                        coverage: presentationPercentage(status.translated, status.total),
+                        acceptedCoverage: presentationPercentage(status.accepted, status.total),
                     }
                 }),
             }
