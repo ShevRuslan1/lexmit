@@ -192,7 +192,6 @@ export function runI18nStatus({
         const summaries = buildStatusSummaries(inspection)
         if (json) {
             const report = {
-                state: 'stored-markers',
                 baseline: statusBaseline,
                 source: summaries.source.locale,
                 total: summaries.source.total,

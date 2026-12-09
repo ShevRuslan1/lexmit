@@ -47,7 +47,6 @@ test('JSON status reports stored marker counts, numeric coverage and review fall
             assert.equal(code, 0)
             assert.equal(stderr.value(), '')
             assert.deepEqual(JSON.parse(stdout.value()), {
-                state: 'stored-markers',
                 baseline: null,
                 source: 'en',
                 total: 3,
